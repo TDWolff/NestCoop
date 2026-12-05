@@ -29,6 +29,7 @@
 //  11 ResyncRequest:     (empty)
 //  12 ShellFired:        int32 gunIndex, float elevation, int32 powderCharges, float turretAngle
 //  18 FireRequest:       int32 gunIndex   (guest -> host)
+//  19 EntityPos:         string entityId, 3 x float worldPos   (host -> guests)
 //  13 EntityState:       string id, int32 state, int32 health, int32 armour
 //  14 TurretMove:        3 x float worldPos, bool dodge
 //  15 ValveDamage:       string valveId, float damage01

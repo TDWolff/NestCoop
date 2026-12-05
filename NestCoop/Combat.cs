@@ -30,6 +30,14 @@ internal static class Combat
     static readonly Dictionary<string, float> sentValves = new();
     static float nextScan;
 
+    // 0.9.12: map unit positions. 2-player test: "the spotter is different per player". Health and state were synced
+    // but not positions, and each game's mission script places and moves units (spotters, scouts, moving enemies) with
+    // its own randomness. The host now sends a unit's position once a second when it changed; a guest more than
+    // EntityNear away moves its copy there over the next second (the game's own MoveMapEntity).
+    static readonly Dictionary<string, Vector3> sentPositions = new();
+    const float EntityNear = 0.25f, EntityTeleport = 200f;
+    static bool loggedEntityMove;
+
     // ---------------- shots ----------------
 
     /// <summary>
@@ -117,7 +125,7 @@ internal static class Combat
         var fm = FireMission.Instance;
         if (fm != null && fm.Entities != null)
             foreach (var kv in fm.Entities)
-                if (kv.Value != null) SendEntity(kv.Value, force: false);
+                if (kv.Value != null) { SendEntity(kv.Value, force: false); SendEntityPos(kv.Value); }
 
         foreach (var v in Registry.All<ValveController>())
         {
@@ -130,7 +138,16 @@ internal static class Combat
         }
     }
 
-    public static void Reset() { sentEntities.Clear(); sentValves.Clear(); lastHostShot.Clear(); }
+    static void SendEntityPos(MapEntity e)
+    {
+        var pos = e.Position;
+        if (sentPositions.TryGetValue(e.ID, out var last) && (last - pos).sqrMagnitude < 0.0025f) return;
+        sentPositions[e.ID] = pos;
+        string id = e.ID;
+        Net.Broadcast(Net.Write(MsgType.EntityPos, w => { w.Write(id); w.Write(pos.x); w.Write(pos.y); w.Write(pos.z); }), reliable: true);
+    }
+
+    public static void Reset() { sentEntities.Clear(); sentValves.Clear(); lastHostShot.Clear(); sentPositions.Clear(); }
 
     /// <summary>A new guest needs every entity and valve again.</summary>
     public static void OnGuestJoined() => Reset();
@@ -176,6 +193,24 @@ internal static class Combat
                 Mod.Log.Msg($"Combat: guest #{from} fired gun {index}");
                 try { guns[index].FireShell(); } // not Remote(): the postfix must broadcast ShellFired to everyone
                 catch (Exception e) { Mod.Log.Error($"Combat: firing gun {index} for guest #{from} failed: {e.Message}"); }
+                break;
+            }
+            case MsgType.EntityPos:
+            {
+                string id = r.ReadString();
+                var pos = new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+                if (Net.Role != Role.Guest) return;
+                var fm = FireMission.Instance;
+                MapEntity e = null;
+                if (fm == null || !fm.TryGetMapEntity(id, out e) || e == null) return;
+                float dist = Vector3.Distance(e.Position, pos);
+                if (dist < EntityNear) return;
+                if (!loggedEntityMove || Mod.DebugLog.Value)
+                {
+                    loggedEntityMove = true;
+                    Mod.Log.Msg($"Combat: moving {id} ({e.Role}) {dist:0.##} to the host's position");
+                }
+                Remote(() => fm.MoveMapEntity(e, pos, dist < EntityTeleport, dist < EntityTeleport ? 1f : 0f));
                 break;
             }
             case MsgType.EntityState:

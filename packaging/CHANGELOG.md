@@ -6,6 +6,8 @@
 - **Guests can fire:** pulling the trigger chain as a guest now fires the host's gun (before, only the host could).
 - **Shells land in the same place for everyone:** each shot carries the gun's elevation, powder charges and the
   turret's angle.
+- **Map units are where the host has them:** spotters, scouts and moving enemies follow the host's positions
+  (before, each player's mission placed and moved them on its own).
 - **Printed fire-mission cards sync:** a card printed during a mission is matched by what's printed on it, so moving
   it moves the same card for everyone.
 - **Mission win/fail from the host works again:** the patch that hands the host's verdict to guests failed to load.

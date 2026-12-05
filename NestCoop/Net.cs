@@ -20,6 +20,7 @@ internal enum MsgType : byte
     TurretMove = 14,        // 3×float worldPos, bool dodge          (guest → host request; host → guests)
     ValveDamage = 15,       // string valveId, float damage01                                      (host → guests)
     PlayerInfo = 16,        // int playerId, string displayName   (guest → host; host → guests)
+    EntityPos = 19,         // string entityId, 3×float worldPos                                   (host → guests)
     FireRequest = 18,       // int gunIndex                                                        (guest → host)
     ItemState = 17,         // string itemId, byte location, string slot/deckId, string stateJson (mover → host → others)
     PlayerLeft = 9,    // int playerId                                         (host → guests)
@@ -314,6 +315,7 @@ internal static class Net
                     break;
                 case MsgType.ShellFired:
                 case MsgType.FireRequest:
+                case MsgType.EntityPos:
                 case MsgType.EntityState:
                 case MsgType.TurretMove:
                 case MsgType.ValveDamage:
