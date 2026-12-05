@@ -20,6 +20,7 @@ internal enum MsgType : byte
     TurretMove = 14,        // 3×float worldPos, bool dodge          (guest → host request; host → guests)
     ValveDamage = 15,       // string valveId, float damage01                                      (host → guests)
     PlayerInfo = 16,        // int playerId, string displayName   (guest → host; host → guests)
+    FireRequest = 18,       // int gunIndex                                                        (guest → host)
     ItemState = 17,         // string itemId, byte location, string slot/deckId, string stateJson (mover → host → others)
     PlayerLeft = 9,    // int playerId                                         (host → guests)
     PlayerPose = 8,    // int playerId, 3×float feet, 4×float head rotation, bool crouched (unreliable; host relays)
@@ -312,6 +313,7 @@ internal static class Net
                     Snapshot.Handle(type, from, r);
                     break;
                 case MsgType.ShellFired:
+                case MsgType.FireRequest:
                 case MsgType.EntityState:
                 case MsgType.TurretMove:
                 case MsgType.ValveDamage:

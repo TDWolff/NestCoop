@@ -32,13 +32,37 @@ internal static class Combat
 
     // ---------------- shots ----------------
 
-    public static void OnHostFired(GunController gun)
+    /// <summary>
+    /// 0.9.12: the shot carries the gun's elevation and powder charges as they were when it fired (captured in the
+    /// FireShell prefix, before the game uses them up). 2-player test: the guest's shell flew about half as far as
+    /// the host's, because its copy of the gun had a different elevation/charge. The guest sets both before replaying.
+    /// </summary>
+    public static void OnHostFired(GunController gun, float elevation, int charges, float turretAngle)
     {
         if (Net.Role != Role.Host || !Net.CanSend) return;
         int index = GunIndex(gun);
         if (index < 0) return;
-        Net.Broadcast(Net.Write(MsgType.ShellFired, w => w.Write(index)), reliable: true);
-        if (Mod.DebugLog.Value) Mod.Log.Msg($"Combat: host fired gun {index}");
+        Net.Broadcast(Net.Write(MsgType.ShellFired, w => { w.Write(index); w.Write(elevation); w.Write(charges); w.Write(turretAngle); }), reliable: true);
+        if (Mod.DebugLog.Value) Mod.Log.Msg($"Combat: host fired gun {index} at {elevation:0.##}° with {charges} charges");
+    }
+
+    // 2-player test (0.9.10): only the host could fire. A guest's trigger chain reached the guest's own FireShell
+    // (skipped there: the host fires) but its chain values never made the host's game fire. Now the guest's game
+    // deciding to fire becomes a FireRequest; the host fires that gun itself, and ShellFired shows it to everyone.
+    static readonly Dictionary<int, float> lastHostShot = new();
+
+    public static void RequestFire(GunController gun)
+    {
+        int index = GunIndex(gun);
+        if (index < 0 || !Net.CanSend) return;
+        Net.SendToSession(Net.Write(MsgType.FireRequest, w => w.Write(index)), reliable: true);
+        if (Mod.DebugLog.Value) Mod.Log.Msg($"Combat: asked the host to fire gun {index}");
+    }
+
+    public static void NoteHostShot(GunController gun)
+    {
+        int index = GunIndex(gun);
+        if (index >= 0) lastHostShot[index] = Time.unscaledTime;
     }
 
     static int GunIndex(GunController gun)
@@ -106,7 +130,7 @@ internal static class Combat
         }
     }
 
-    public static void Reset() { sentEntities.Clear(); sentValves.Clear(); }
+    public static void Reset() { sentEntities.Clear(); sentValves.Clear(); lastHostShot.Clear(); }
 
     /// <summary>A new guest needs every entity and valve again.</summary>
     public static void OnGuestJoined() => Reset();
@@ -120,11 +144,38 @@ internal static class Combat
             case MsgType.ShellFired:
             {
                 int index = r.ReadInt32();
+                float elevation = r.ReadSingle();
+                int charges = r.ReadInt32();
+                float turretAngle = r.ReadSingle();
                 if (Net.Role != Role.Guest) return;
-                var guns = Turret()?.guns;
+                var turret = Turret();
+                var guns = turret?.guns;
                 if (guns == null || index < 0 || index >= guns.Count) return;
-                Remote(() => guns[index].FireShell());
-                if (Mod.DebugLog.Value) Mod.Log.Msg($"Combat: replayed host shot from gun {index}");
+                var gun = guns[index];
+                float myElev = gun._CurrentElevation_k__BackingField; int myCharges = gun.PowderCharges;
+                Remote(() =>
+                {
+                    if (myCharges != charges) gun.SetPowderCharge(charges);
+                    gun._CurrentElevation_k__BackingField = elevation;
+                    // the shell leaves in the direction the turret faced on the host, not wherever ours has blended to
+                    turret._CurrentAngle_k__BackingField = turretAngle;
+                    turret.ApplyRotationToTransforms();
+                    gun.FireShell();
+                });
+                if (Mod.DebugLog.Value || myCharges != charges || Mathf.Abs(myElev - elevation) > 0.5f)
+                    Mod.Log.Msg($"Combat: replayed host shot from gun {index} at {elevation:0.##}° / {charges} charges (mine was {myElev:0.##}° / {myCharges})");
+                break;
+            }
+            case MsgType.FireRequest:
+            {
+                int index = r.ReadInt32();
+                if (Net.Role != Role.Host) return;
+                var guns = Turret()?.guns;
+                if (guns == null || index < 0 || index >= guns.Count || guns[index] == null) return;
+                if (lastHostShot.TryGetValue(index, out float t) && Time.unscaledTime - t < 1f) return; // already fired
+                Mod.Log.Msg($"Combat: guest #{from} fired gun {index}");
+                try { guns[index].FireShell(); } // not Remote(): the postfix must broadcast ShellFired to everyone
+                catch (Exception e) { Mod.Log.Error($"Combat: firing gun {index} for guest #{from} failed: {e.Message}"); }
                 break;
             }
             case MsgType.EntityState:
@@ -176,13 +227,21 @@ internal static class Combat
 [HarmonyPatch(typeof(GunController), nameof(GunController.FireShell))]
 static class Combat_FireShell
 {
-    static bool Prefix()
+    static bool Prefix(GunController __instance, out (float elev, int charges, float angle) __state)
     {
+        var t = Registry.All<TurretController>().FirstOrDefault();
+        __state = (__instance._CurrentElevation_k__BackingField, __instance.PowderCharges, t != null ? t._CurrentAngle_k__BackingField : 0f);
         if (!Combat.GuestLocal) return true;
         PatchLog.Hit("Combat: guest FireShell skipped (host fires)");
+        Combat.RequestFire(__instance);
         return false;
     }
-    static void Postfix(GunController __instance) { if (!Net.ApplyingRemote) Combat.OnHostFired(__instance); }
+    static void Postfix(GunController __instance, (float elev, int charges, float angle) __state)
+    {
+        if (Net.ApplyingRemote || Net.Role != Role.Host) return;
+        Combat.NoteHostShot(__instance);
+        Combat.OnHostFired(__instance, __state.elev, __state.charges, __state.angle);
+    }
 }
 
 [HarmonyPatch(typeof(FireMission), nameof(FireMission.SetEntityState))]

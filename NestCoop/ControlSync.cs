@@ -59,16 +59,18 @@ internal static class ControlSync
     {
         if (builtForRegistry == Registry.Version && controls.Count > 0) return;
         controls.Clear();
+        BuildElevation();
         foreach (var d in Registry.All<DialInteractable>())
             Add(new Control { Id = Ids.Of(d), Dial = d });
         foreach (var s in Registry.All<LinearSliderInteractable>())
             Add(new Control { Id = Ids.Of(s), Slider = s });
         builtForRegistry = Registry.Version;
-        if (Mod.DebugLog.Value) Mod.Log.Msg($"ControlSync: {controls.Count} shared controls");
+        if (Mod.DebugLog.Value) Mod.Log.Msg($"ControlSync: {controls.Count} shared controls ({elevation.Count} elevation wheels/levers, {elevationGhosts.Count} indicators left to the game)");
     }
 
     static void Add(Control c)
     {
+        if (elevationGhosts.Contains(c.Id) && !elevation.ContainsKey(c.Id)) return; // output-only indicator: the game drives it
         if (SyncPolicy.IsShared(c.Id)) controls.TryAdd(c.Id, c);
     }
 
@@ -114,7 +116,7 @@ internal static class ControlSync
         foreach (var c in controls.Values)
         {
             if (!c.Alive) continue;
-            bool mine = Net.Role == Role.Host ? !heldBy.ContainsKey(c.Id) : c.Dragging;
+            bool mine = Net.Role == Role.Host ? !heldBy.ContainsKey(c.Id) && !elevation.ContainsKey(c.Id) : c.Dragging;
             if (!mine) continue;
             float v = c.Get();
             if (!float.IsNaN(c.LastSent) && Mathf.Abs(v - c.LastSent) < Epsilon) continue;
@@ -221,7 +223,14 @@ internal static class ControlSync
         Net.ApplyingRemote = true;
         try
         {
-            if (c.Dial != null)
+            if (elevation.ContainsKey(c.Id))
+            {
+                // Elevation wheel/lever (0.9.12): sounds only. Raising the drag Actions made the game's elevation
+                // bindings think a drag was going on and fight the values (see ElevationCommand).
+                if (c.Dial != null) (begin ? c.Dial.OnGrab : c.Dial.OnRelease)?.Invoke();
+                else (begin ? c.Slider.OnGrab : c.Slider.OnRelease)?.Invoke();
+            }
+            else if (c.Dial != null)
             {
                 // Traverse wheel: skip the drag Actions. The turret only follows the wheel's local IsDragging anyway, and
                 // its OnEndRotationDialDrag could reset the target and stop a remote turn halfway. Sounds still play.
@@ -246,7 +255,7 @@ internal static class ControlSync
         int n = 0;
         foreach (var c in controls.Values)
         {
-            if (!c.Alive) continue;
+            if (!c.Alive || elevation.ContainsKey(c.Id)) continue; // elevation comes from the guns (TurretState)
             float v = c.Get();
             Net.SendTo(peer, Net.Write(MsgType.ControlValue, w => { w.Write(c.Id); w.Write(v); }), reliable: true);
             n++;
@@ -267,6 +276,13 @@ internal static class ControlSync
                 var c = Find(id);
                 if (c == null) { Mod.Log.Warning($"ControlSync: unknown/non-shared control {id}"); return; }
                 if (Net.Role == Role.Host && HeldByOther(c, from)) return; // someone else has it
+                if (elevation.TryGetValue(id, out var el))
+                {
+                    if (Net.Role != Role.Host) return; // guests get the guns' elevation from TurretState
+                    heldBy.TryAdd(id, from);
+                    ElevationCommand(el, v);
+                    return;
+                }
                 if (IsTraverseWheel(c)) { OnRemoteTraverseValue(v); if (Net.Role == Role.Host) { heldBy.TryAdd(id, from); c.LastSent = v; Net.Broadcast(raw, reliable: false, exceptPeer: from); } return; }
                 if (Net.Role == Role.Host)
                 {
@@ -292,15 +308,17 @@ internal static class ControlSync
                 }
                 if (Net.Role == Role.Host && !grabbed && heldBy.TryGetValue(id, out int owner) && owner != from) return; // not theirs
                 bool traverse = IsTraverseWheel(c);
+                bool elev = elevation.TryGetValue(id, out var elInfo);
                 if (traverse) OnRemoteTraverseValue(v);
+                if (elev && Net.Role == Role.Host) ElevationCommand(elInfo, v);
                 if (Net.Role == Role.Host)
                 {
                     if (grabbed) heldBy[id] = from; else heldBy.Remove(id);
-                    if (!traverse) Apply(c, v);
+                    if (!traverse && !elev) Apply(c, v);
                     c.LastSent = v;
                     Net.Broadcast(raw, reliable: true, exceptPeer: from);
                 }
-                else if (!c.Dragging && !traverse) Apply(c, v);
+                else if (!c.Dragging && !traverse && !elev) Apply(c, v);
                 if (!c.Dragging) SetRemoteDrag(c, grabbed);
                 if (Mod.DebugLog.Value) Mod.Log.Msg($"ControlSync: remote {(grabbed ? "grab" : "release")} {id} = {v:0.###}");
                 break;
@@ -377,11 +395,13 @@ internal static class ControlSync
         var guns = t.guns;
         int n = guns?.Count ?? 0;
         var elev = new float[n];
-        for (int i = 0; i < n; i++) elev[i] = guns[i]._CurrentElevation_k__BackingField;
+        var want = new float[n];
+        for (int i = 0; i < n; i++) { elev[i] = guns[i]._CurrentElevation_k__BackingField; want[i] = guns[i].DesiredElevationAngle; }
         Net.Broadcast(Net.Write(MsgType.TurretState, w =>
         {
             w.Write(angle); w.Write(desired); w.Write(vel); w.Write(n);
             foreach (var e in elev) w.Write(e);
+            foreach (var e in want) w.Write(e); // 0.9.12: desired elevations (appended, after the current ones)
         }), reliable: false);
     }
 
@@ -391,10 +411,13 @@ internal static class ControlSync
         int n = r.ReadInt32();
         var elev = new float[n];
         for (int i = 0; i < n; i++) elev[i] = r.ReadSingle();
+        var want = new float[n];
+        for (int i = 0; i < n; i++) want[i] = r.ReadSingle();
         if (Net.Role != Role.Guest) return;
 
         var t = Turret();
         if (t == null) return;
+        EnsureControls();
         float err = Mathf.DeltaAngle(t._CurrentAngle_k__BackingField, angle);
         statMaxErr = Mathf.Max(statMaxErr, Mathf.Abs(err));
 
@@ -415,10 +438,105 @@ internal static class ControlSync
         var guns = t.guns;
         for (int i = 0; i < n && guns != null && i < guns.Count; i++)
         {
+            // While this player is turning this gun's own wheel/lever, their game leads (the host follows their values);
+            // otherwise the host's desired elevation is the truth and the game moves our wheel and lever to match it.
+            if (LocallyElevating(guns[i])) continue;
+            if (Mathf.Abs(guns[i].DesiredElevationAngle - want[i]) > 0.01f)
+            {
+                Net.ApplyingRemote = true;
+                try { guns[i].SetDesiredElevation(want[i]); }
+                catch (Exception ex) { Mod.Log.Error($"ControlSync: gun {i} desired elevation failed: {ex.Message}"); }
+                finally { Net.ApplyingRemote = false; }
+            }
             float cur = guns[i]._CurrentElevation_k__BackingField;
             float e = elev[i] - cur;
             if (Mathf.Abs(e) > 1f) guns[i]._CurrentElevation_k__BackingField = elev[i];
             else if (Mathf.Abs(e) > 0.02f) guns[i]._CurrentElevation_k__BackingField = cur + e * 0.3f;
         }
+    }
+
+    // ---------------- Gun elevation (0.9.12) ----------------
+    // 2-player test (0.9.10): the elevation lever "glitched for everyone and didn't elevate". Each gun has a wheel
+    // (GunElevationDialBinding) and a lever (GunElevationSliderBinding), linked to each other and backdriven from the
+    // gun, plus output-only indicator sliders. Mirroring all of them by raw value made every game backdrive its copy
+    // and send it back. Now it works like the traverse wheel: a guest's wheel/lever value becomes the HOST gun's desired
+    // elevation (the game's own SetDesiredElevationFromDial/FromSlider); nobody writes wheel/lever/indicator values;
+    // guests get each gun's desired + current elevation in TurretState and their game moves its own wheel and lever.
+
+    sealed class ElevInfo
+    {
+        public GunController Gun;
+        public GunElevationDialBinding Wheel;   // set for a wheel
+        public bool Logged;
+    }
+
+    static readonly Dictionary<string, ElevInfo> elevation = new();
+    static readonly HashSet<string> elevationGhosts = new();
+
+    static void BuildElevation()
+    {
+        elevation.Clear();
+        elevationGhosts.Clear();
+        try
+        {
+            foreach (var b in Registry.All<GunElevationDialBinding>())
+            {
+                if (b == null || b.gun == null) continue;
+                if (b.elevationDial != null) elevation[Ids.Of(b.elevationDial)] = new ElevInfo { Gun = b.gun, Wheel = b };
+                if (b.desiredSliderGhost != null) elevationGhosts.Add(Ids.Of(b.desiredSliderGhost));
+            }
+            foreach (var b in Registry.All<GunElevationSliderBinding>())
+            {
+                if (b == null || b.gun == null) continue;
+                if (b.desiredSlider != null) elevation[Ids.Of(b.desiredSlider)] = new ElevInfo { Gun = b.gun };
+                if (b.currentSliderGhost != null) elevationGhosts.Add(Ids.Of(b.currentSliderGhost));
+                if (b.desiredSliderGhost != null) elevationGhosts.Add(Ids.Of(b.desiredSliderGhost));
+            }
+        }
+        catch (Exception e) { Mod.Log.Error($"ControlSync: elevation bindings: {e.Message}"); }
+    }
+
+    /// <summary>Host: a guest's elevation wheel/lever value → that gun's desired elevation (and the linked gun's).</summary>
+    static void ElevationCommand(ElevInfo el, float value)
+    {
+        if (el.Gun == null) return;
+        try
+        {
+            float deg = el.Wheel != null ? el.Wheel.MapDialToElevation(value) : value;
+            if (!el.Logged)
+            {
+                el.Logged = true;
+                Mod.Log.Msg($"ControlSync: remote elevation {(el.Wheel != null ? "wheel" : "lever")} {value:0.##} -> {deg:0.##}° (gun desired was {el.Gun.DesiredElevationAngle:0.##}°)");
+            }
+            foreach (var gun in LinkedGuns(el.Gun))
+            {
+                if (el.Wheel != null) gun.SetDesiredElevationFromDial(deg);
+                else gun.SetDesiredElevationFromSlider(deg);
+            }
+        }
+        catch (Exception e) { Mod.Log.Error($"ControlSync: elevation command failed: {e.Message}"); }
+    }
+
+    /// <summary>The gun, plus its partner while the game's elevation link is on (the link only follows local drags).</summary>
+    static IEnumerable<GunController> LinkedGuns(GunController gun)
+    {
+        yield return gun;
+        foreach (var k in Registry.All<GunElevationLinkCoordinator>())
+        {
+            if (k == null || !k.IsLinked || k.gunA == null || k.gunB == null) continue;
+            if (k.gunA.Pointer == gun.Pointer) { yield return k.gunB; yield break; }
+            if (k.gunB.Pointer == gun.Pointer) { yield return k.gunA; yield break; }
+        }
+    }
+
+    /// <summary>Is this player dragging one of this gun's elevation controls right now?</summary>
+    static bool LocallyElevating(GunController gun)
+    {
+        foreach (var kv in elevation)
+        {
+            if (kv.Value.Gun == null || kv.Value.Gun.Pointer != gun.Pointer) continue;
+            if (controls.TryGetValue(kv.Key, out var c) && c.Alive && c.Dragging) return true;
+        }
+        return false;
     }
 }

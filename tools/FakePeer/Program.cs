@@ -27,14 +27,15 @@
 //   7 MissionEvent: byte kind (1 FinishMission, 2 MarkMissionComplete, 3 MarkMissionFailed), [bool force]
 //  10 MissionCheckpoint: string op, string mission, int32 seed, int32 len, len bytes gzip(JSON)
 //  11 ResyncRequest:     (empty)
-//  12 ShellFired:        int32 gunIndex
+//  12 ShellFired:        int32 gunIndex, float elevation, int32 powderCharges, float turretAngle
+//  18 FireRequest:       int32 gunIndex   (guest -> host)
 //  13 EntityState:       string id, int32 state, int32 health, int32 armour
 //  14 TurretMove:        3 x float worldPos, bool dodge
 //  15 ValveDamage:       string valveId, float damage01
 //  16 PlayerInfo:        int32 playerId, string name   (FakePeer sends its own name on connect)
 //   9 PlayerLeft:   int32 playerId
 //   8 PlayerPose:   int32 playerId, 3 x float feet, 4 x float head rotation (x,y,z,w), bool crouched (unreliable)
-//   5 TurretState:  float angle, float desired, float velocity, int32 n, n x float gunElevation (unreliable)
+//   5 TurretState:  float angle, float desired, float velocity, int32 n, n x float gunElevation, n x float desiredElevation (unreliable)
 using System.Collections.Concurrent;
 using LiteNetLib;
 
@@ -42,7 +43,7 @@ string address = args.Length > 0 ? args[0] : "127.0.0.1";
 int port = args.Length > 1 ? int.Parse(args[1]) : 27960;
 // Key format (M9): "NestCoop|<mod version>|<game build>". FakePeer can't know the game build, so it connects with a
 // placeholder, gets REJECTED with the host's key (that exercises the version-mismatch path), then reconnects with it.
-string version = args.Length > 2 ? args[2] : "0.9.11";
+string version = args.Length > 2 ? args[2] : "0.9.12";
 string key = args.Length > 3 ? args[3] : $"NestCoop|{version}|fakepeer";
 bool retriedWithHostKey = false;
 string myName = args.Length > 4 ? args[4] : "FakePeer";

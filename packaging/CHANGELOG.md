@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.12
+- **Gun elevation works for guests:** the elevation wheels and levers no longer fight between players. A guest's
+  wheel or lever aims the host's gun, and everyone's wheels and levers follow the guns.
+- **Guests can fire:** pulling the trigger chain as a guest now fires the host's gun (before, only the host could).
+- **Shells land in the same place for everyone:** each shot carries the gun's elevation, powder charges and the
+  turret's angle.
+- **Printed fire-mission cards sync:** a card printed during a mission is matched by what's printed on it, so moving
+  it moves the same card for everyone.
+- **Mission win/fail from the host works again:** the patch that hands the host's verdict to guests failed to load.
+- **Requisition punchcards sync:** a card someone puts in the requisition slot is in the slot for everyone, so
+  pulling the requisition lever works for guests too.
+
 ## 0.9.11
 - First release on Thunderstore (install it from r2modman's Online tab). No gameplay changes since 0.9.10.
 

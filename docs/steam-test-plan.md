@@ -1,11 +1,11 @@
-# Two-player Steam test plan (NestCoop 0.9.11)
+# Two-player Steam test plan (NestCoop 0.9.12)
 
 Everything below can only be checked with **two PCs and two Steam accounts that both own IRON NEST** (the game won't
 run twice on one PC, and Steam can't connect you to yourself). Tick items off as you go; after the session, send the
 saved session logs from **both** profiles: `UserData/NestCoop/logs/` (saved automatically when a session ends).
 
 ## Setup (both players)
-- [ ] Same game build (log line `NestCoop 0.9.11 loaded (key NestCoop|0.9.11|<game build>)` must show the same key).
+- [ ] Same game build (log line `NestCoop 0.9.12 loaded (key NestCoop|0.9.12|<game build>)` must show the same key).
 - [ ] Import `TDWolff-NestCoop-0.9.11.zip` in r2modman (Settings → Import local mod) into a **fresh** profile.
 - [ ] Launch once, quit, set in `UserData/MelonPreferences.cfg` under `[NestCoop]`:
       `Transport = "Steam"` and `DebugLog = true` (for the test logs).

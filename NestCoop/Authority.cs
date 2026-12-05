@@ -118,7 +118,7 @@ static class TimePause_Disable
 
 // ---------------- mission win / fail ----------------
 
-[HarmonyPatch(typeof(MissionManager), nameof(MissionManager.MarkMissionComplete))]
+[HarmonyPatch(typeof(MissionManager), nameof(MissionManager.MarkMissionComplete), new[] { typeof(bool) })] // 0.9.12: name alone was ambiguous, patch never loaded
 static class MM_MarkComplete
 {
     static bool Prefix()
@@ -130,7 +130,7 @@ static class MM_MarkComplete
     static void Postfix(bool forceSetState) { if (!Net.ApplyingRemote) MissionSync.OnHostVerdict(MissionSync.EventKind.Complete, forceSetState); }
 }
 
-[HarmonyPatch(typeof(MissionManager), nameof(MissionManager.MarkMissionFailed))]
+[HarmonyPatch(typeof(MissionManager), nameof(MissionManager.MarkMissionFailed), new[] { typeof(bool) })]
 static class MM_MarkFailed
 {
     static bool Prefix()

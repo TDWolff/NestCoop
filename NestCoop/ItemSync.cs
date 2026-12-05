@@ -89,8 +89,56 @@ internal static class ItemSync
     /// <summary>Stable id: the game's MissionSaveIdentity where there is one, else the hierarchy path.</summary>
     static string IdOf(DraggableItem item)
     {
+        string card = FireCardKey(item);
+        if (card != null) return "fmc:" + card;
         var ident = item.GetComponent<MissionSaveIdentity>();
-        return ident != null && !string.IsNullOrEmpty(ident.Id) ? "msi:" + ident.Id : Ids.Of(item);
+        if (ident != null && !string.IsNullOrEmpty(ident.Id)) return "msi:" + ident.Id;
+        string def = PunchcardDef(item);
+        return def != null ? "pc:" + def : Ids.Of(item);
+    }
+
+    // 0.9.12: requisition punchcards are spawned at runtime into the requisition deck, all named
+    // "PunchcardRuntime_Default(Clone)", so their path changes with where they are and the other player's copy has no
+    // matching id (2-player test: "item …/RequisitionSlot/PunchcardRuntime_Default(Clone) not found here", and the
+    // host's requisition slot stayed empty). Both games spawn the same cards, so they're matched by definition id.
+    static string PunchcardDef(DraggableItem item)
+    {
+        var pc = item.GetComponent<PunchcardRuntime>();
+        var def = pc != null ? pc.CurrentDefinition : null;
+        return def != null && !string.IsNullOrEmpty(def.ID) ? def.ID : null;
+    }
+
+    // 0.9.12: fire-mission cards are printed by each game when the print button is pressed (the press is synced),
+    // and each copy gets a random save id (2-player test: "msi:fire-mission-card:<guid> not found here"). The printed
+    // values are worked out from the same synced dials, so a card is matched by what's printed on it. Two identical
+    // cards are interchangeable, so the best-fitting one is used.
+    static string FireCardKey(DraggableItem item)
+    {
+        var c = item.GetComponent<FireMissionCard>();
+        if (c == null) return null;
+        return string.Join("|", c.savedDistanceToTarget, c.savedBearingToTarget, c.savedGunElevation, c.savedPowderCharge,
+            c.savedShellType, c.savedGunSelection, c.savedTargetTextureName);
+    }
+
+    /// <summary>The local card with this definition that best fits the move (one not already where it's going).</summary>
+    static DraggableItem FindPunchcard(string defId, byte loc, string container) => FindBestFit(d => PunchcardDef(d) == defId, loc, container);
+
+    static DraggableItem FindFireCard(string key, byte loc, string container) => FindBestFit(d => FireCardKey(d) == key, loc, container);
+
+    static DraggableItem FindBestFit(Func<DraggableItem, bool> match, byte loc, string container)
+    {
+        DraggableItem best = null; int bestScore = -1;
+        var slot = loc == LocSlot ? Ids.ResolveTransform(container)?.GetComponent<ItemSlot>() : null;
+        foreach (var d in AllItems())
+        {
+            if (d == null || !match(d)) continue;
+            bool inThatSlot = slot != null && d.SlotRef != null && d.SlotRef.Pointer == slot.Pointer;
+            bool inASlot = d.CurrentLocation == DraggableItem.ItemLocation.Slot;
+            // already there > a free card for a slot / the slotted card when it's taken out > anything else
+            int score = inThatSlot ? 3 : (slot != null ? (inASlot ? 0 : 2) : (inASlot ? 2 : 1));
+            if (score > bestScore) { best = d; bestScore = score; }
+        }
+        return best;
     }
 
     static bool OnOwnClipboard(DraggableItem item)
@@ -114,7 +162,9 @@ internal static class ItemSync
 
     static void Apply(string id, byte loc, string container, string json)
     {
-        var item = Find(id);
+        var item = id.StartsWith("pc:") ? FindPunchcard(id[3..], loc, container)
+                 : id.StartsWith("fmc:") ? FindFireCard(id[4..], loc, container)
+                 : Find(id);
         if (item == null) { Mod.Log.Warning($"ItemSync: item {id} not found here"); return; }
         if (item.IsBeingDragged) { Mod.Log.Msg($"ItemSync: ignored a remote move of {item.name} (you're holding it)"); return; }
         pending.Remove(item.Pointer);
