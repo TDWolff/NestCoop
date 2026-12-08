@@ -11,6 +11,20 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <!-- net6 is out of support; MelonLoader's IL2CPP runtime still targets it. -->
     <CheckEolTargetFramework>false</CheckEolTargetFramework>
+
+    <!-- File details (Properties → Details in Explorer). An unlabelled DLL looks more suspicious to virus scanners.
+         The version is read from Mod.Version, so there's still only one place to bump it. -->
+    <Version>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)Mod.cs')), 'const string Version = "([0-9.]+)"').Groups[1].Value)</Version>
+    <Company>TDWolff</Company>
+    <Authors>TDWolff</Authors>
+    <Product>NestCoop</Product>
+    <AssemblyTitle>NestCoop - online co-op mod for IRON NEST: Heavy Turret Simulator</AssemblyTitle>
+    <Description>MelonLoader mod that adds online co-op to IRON NEST: Heavy Turret Simulator.</Description>
+    <Copyright>Public domain (CC0 1.0)</Copyright>
+    <NeutralLanguage>en</NeutralLanguage>
+    <RepositoryUrl>https://github.com/TDWolff/IronNestCoop</RepositoryUrl>
+    <!-- No git hash appended to the product version. -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 
   <!--
