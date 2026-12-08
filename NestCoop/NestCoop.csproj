@@ -86,7 +86,9 @@
     <Error Condition="!Exists('$(Il2CppAsm)\Assembly-CSharp.dll')" Text="Il2CppAssemblies missing under '$(Il2CppAsm)'. Launch the game modded once to generate them." />
   </Target>
 
-  <Target Name="DeployToProfile" AfterTargets="Build">
+  <!-- CI (GitHub Actions) builds against a reference pack instead of an r2modman profile and has nowhere to deploy:
+       it passes -p:ProfilePath=<unpacked pack> -p:DeployToProfile=false. See tools/make-refs.ps1. -->
+  <Target Name="DeployToProfile" AfterTargets="Build" Condition="'$(DeployToProfile)' != 'false'">
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(ProfilePath)\Mods" SkipUnchangedFiles="false" />
     <Message Importance="high" Text="NestCoop -> $(ProfilePath)\Mods" />
     <!-- Dependencies go in UserLibs/ (MelonLoader loads them before mods). -->

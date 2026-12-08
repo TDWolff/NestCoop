@@ -1,0 +1,82 @@
+# Builds the Thunderstore package in GitHub Actions and (once SignPath is set up) gets NestCoop.dll signed.
+#
+# Runs when a release tag (v*) is pushed, or by hand (Actions tab -> Build -> Run workflow).
+#
+# The game's proxy assemblies can't be in this public repo, so the job downloads the reference pack made by
+# tools/make-refs.ps1 from a PRIVATE repo's release. Setup (once), see README "Signed builds (CI)":
+#   secret   REFS_TOKEN    fine-grained token with read access to the private refs repo's contents
+#   variable REFS_REPO     owner/name of the private refs repo
+#   variable REFS_SHA256   SHA-256 that make-refs.ps1 printed (the job refuses any other pack)
+# SignPath (only after the project is approved; the signing step is skipped while SIGNPATH_PROJECT_SLUG is unset):
+#   secret   SIGNPATH_API_TOKEN
+#   variables SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG, SIGNPATH_SIGNING_POLICY_SLUG,
+#             SIGNPATH_ARTIFACT_CONFIGURATION_SLUG
+name: Build
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Download the game reference pack (private)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.REFS_TOKEN }}
+          REFS_REPO: ${{ vars.REFS_REPO }}
+          REFS_SHA256: ${{ vars.REFS_SHA256 }}
+        run: |
+          if (-not $env:REFS_REPO -or -not $env:GH_TOKEN) { throw 'REFS_REPO variable or REFS_TOKEN secret is not set (see README "Signed builds (CI)").' }
+          gh release download refs --repo $env:REFS_REPO --pattern nestcoop-refs.zip --dir refs-download
+          $hash = (Get-FileHash refs-download/nestcoop-refs.zip -Algorithm SHA256).Hash
+          if (-not $env:REFS_SHA256) { throw "REFS_SHA256 variable is not set (this pack is $hash)." }
+          if ($hash -ne $env:REFS_SHA256) { throw "Reference pack SHA-256 is $hash, expected $env:REFS_SHA256." }
+          Expand-Archive refs-download/nestcoop-refs.zip -DestinationPath refs
+
+      - name: Build the package
+        shell: pwsh
+        run: dotnet build NestCoop -c Release -t:Package "-p:ProfilePath=$env:GITHUB_WORKSPACE\refs" -p:DeployToProfile=false "-p:GuestProfilePath=$env:GITHUB_WORKSPACE\no-guest"
+
+      # The package contents (manifest.json, README.md, CHANGELOG.md, icon.png, Mods/, UserLibs/), unsigned.
+      - name: Upload the unsigned package
+        id: unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: NestCoop-unsigned
+          path: dist/stage/
+          if-no-files-found: error
+
+      - name: Sign NestCoop.dll with SignPath
+        if: ${{ vars.SIGNPATH_PROJECT_SLUG != '' }}
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+
+      # The signed package: zip this folder's contents and upload it to Thunderstore.
+      - name: Upload the signed package
+        if: ${{ vars.SIGNPATH_PROJECT_SLUG != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: NestCoop-signed
+          path: signed/
+          if-no-files-found: error
