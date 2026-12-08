@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration (paste into the SignPath project's artifact configuration once approved, and check
+  it in SignPath's editor: it validates the schema). Kept here so it's reviewed with the code.
+
+  The artifact is the GitHub Actions artifact "NestCoop-unsigned" (the Thunderstore package contents, zipped by
+  GitHub). Only our own binary is signed; UserLibs/LiteNetLib.dll is an upstream library (MIT) and stays unsigned,
+  as SignPath's terms require ("sign your own binaries only").
+  The metadata restrictions match the version info set in NestCoop/NestCoop.csproj.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="Mods/NestCoop.dll" product-name="NestCoop">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

@@ -77,3 +77,16 @@ on.
 
 ## Uninstall
 Remove it in r2modman. It doesn't change any game files.
+
+## Privacy
+NestCoop only connects to anyone when you host or join a co-op session. It then exchanges game state with the other
+players in that session through Steam: your NestCoop and game versions, your player name, your position and view direction, and what you do in the
+game. While you host over Steam, your Steam status shows that your game can be joined. Nothing else is sent anywhere,
+and NestCoop has no servers of its own.
+
+## Code signing policy
+Signed releases are being set up: free code signing provided by [SignPath.io](https://about.signpath.io), certificate
+by [SignPath Foundation](https://signpath.org). Details: https://github.com/TDWolff/IronNestCoop#code-signing-policy
+
+## License
+MIT. Source code: https://github.com/TDWolff/IronNestCoop
