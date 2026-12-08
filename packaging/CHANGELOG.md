@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.13
+- **Now MIT-licensed** (versions up to 0.9.12 were CC0 and stay that way).
+- `NestCoop.dll` now has file details (product, version, copyright) in Windows' Properties → Details.
+- README: privacy statement (what's exchanged with other players, and only when you host or join) and code signing
+  notes; signed releases are being set up.
+- No gameplay changes since 0.9.12.
+
 ## 0.9.12
 - **Gun elevation works for guests:** the elevation wheels and levers no longer fight between players. A guest's
   wheel or lever aims the host's gun, and everyone's wheels and levers follow the guns.
