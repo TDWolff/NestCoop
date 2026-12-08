@@ -20,7 +20,8 @@
     <Product>NestCoop</Product>
     <AssemblyTitle>NestCoop - online co-op mod for IRON NEST: Heavy Turret Simulator</AssemblyTitle>
     <Description>MelonLoader mod that adds online co-op to IRON NEST: Heavy Turret Simulator.</Description>
-    <Copyright>Public domain (CC0 1.0)</Copyright>
+    <Copyright>Copyright (c) 2026 TDWolff. MIT License.</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <NeutralLanguage>en</NeutralLanguage>
     <RepositoryUrl>https://github.com/TDWolff/IronNestCoop</RepositoryUrl>
     <!-- No git hash appended to the product version. -->

@@ -87,3 +87,6 @@ and NestCoop has no servers of its own.
 ## Code signing policy
 Signed releases are being set up: free code signing provided by [SignPath.io](https://about.signpath.io), certificate
 by [SignPath Foundation](https://signpath.org). Details: https://github.com/TDWolff/IronNestCoop#code-signing-policy
+
+## License
+MIT. Source code: https://github.com/TDWolff/IronNestCoop

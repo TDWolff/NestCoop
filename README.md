@@ -104,4 +104,5 @@ your Steam status shows that your game can be joined, so friends can join you. N
 NestCoop has no servers of its own.
 
 ## License
-CC0 1.0 — see [LICENSE](LICENSE). No code was taken from other IRON NEST mods.
+MIT — see [LICENSE](LICENSE). Versions up to and including 0.9.12 were released under CC0 1.0 (public domain), and those copies stay that way;
+from the next version on, NestCoop is MIT-licensed. No code was taken from other IRON NEST mods.
