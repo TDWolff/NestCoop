@@ -1,6 +1,7 @@
 # Builds the Thunderstore package in GitHub Actions and (once SignPath is set up) gets NestCoop.dll signed.
 #
-# Runs when a release tag (v*) is pushed, or by hand (Actions tab -> Build -> Run workflow).
+# Runs on every push to dev (build check only), when a release tag (v*) is pushed (build + sign), or by hand
+# (Actions tab -> Build -> Run workflow; only offered once this file is on main).
 #
 # The game's proxy assemblies can't be in this public repo, so the job downloads the reference pack made by
 # tools/make-refs.ps1 from a PRIVATE repo's release. Setup (once), see README "Signed builds (CI)":
@@ -15,6 +16,7 @@ name: Build
 
 on:
   push:
+    branches: [dev]
     tags: ['v*']
   workflow_dispatch:
 
@@ -60,7 +62,7 @@ jobs:
           if-no-files-found: error
 
       - name: Sign NestCoop.dll with SignPath
-        if: ${{ vars.SIGNPATH_PROJECT_SLUG != '' }}
+        if: ${{ vars.SIGNPATH_PROJECT_SLUG != '' && startsWith(github.ref, 'refs/tags/v') }}
         uses: signpath/github-action-submit-signing-request@v1
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -74,7 +76,7 @@ jobs:
 
       # The signed package: zip this folder's contents and upload it to Thunderstore.
       - name: Upload the signed package
-        if: ${{ vars.SIGNPATH_PROJECT_SLUG != '' }}
+        if: ${{ vars.SIGNPATH_PROJECT_SLUG != '' && startsWith(github.ref, 'refs/tags/v') }}
         uses: actions/upload-artifact@v4
         with:
           name: NestCoop-signed
